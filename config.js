@@ -1,0 +1,2 @@
+export const GOOGLE_CLIENT_ID = "546976817115-7e2gm2n43p2kbe71hjrs4nu8gg757e9r.apps.googleusercontent.com";
+export const GOOGLE_REDIRECT_URI = "https://ainpgfmoggjikkpegeedcjfomklhlpko.chromiumapp.org/";

@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        padding: 24px;
+        width: 320px;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: #fff;
+      }
+
+      h3 {
+        font-size: 20px;
+        font-weight: 600;
+        margin-bottom: 20px;
+        text-align: center;
+        text-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      }
+
+      button {
+        width: 100%;
+        padding: 14px 20px;
+        background: #fff;
+        color: #667eea;
+        border: none;
+        border-radius: 12px;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+      }
+
+      button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+        background: #f8f9ff;
+      }
+
+      button:active {
+        transform: translateY(0);
+      }
+
+      #status {
+        margin-top: 16px;
+        padding: 12px;
+        background: rgba(255,255,255,0.15);
+        border-radius: 8px;
+        font-size: 14px;
+        text-align: center;
+        backdrop-filter: blur(10px);
+        min-height: 20px;
+      }
+
+      #result {
+        margin-top: 16px;
+        padding: 16px;
+        background: rgba(255,255,255,0.95);
+        color: #333;
+        border-radius: 12px;
+        white-space: pre-line;
+        font-size: 14px;
+        line-height: 1.6;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        max-height: 300px;
+        overflow-y: auto;
+      }
+
+      #result:empty {
+        display: none;
+      }
+
+      #result::-webkit-scrollbar {
+        width: 6px;
+      }
+
+      #result::-webkit-scrollbar-track {
+        background: rgba(0,0,0,0.05);
+        border-radius: 3px;
+      }
+
+      #result::-webkit-scrollbar-thumb {
+        background: #667eea;
+        border-radius: 3px;
+      }
+
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(-10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      #result, #status {
+        animation: fadeIn 0.3s ease;
+      }
+    </style>
+  </head>
+  <body>
+    <h3>📅 Créneaux dispo (30min)</h3>
+    <button id="generate">✨ Récupérer mes dispos</button>
+
+    <div id="status"></div>
+    <div id="result"></div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
