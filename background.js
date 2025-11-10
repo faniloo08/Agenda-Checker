@@ -1,3 +1,6 @@
+// ==========================
+// Configuration
+// ==========================
 const SETTINGS = {
   slotMinutes: 30,
   proposals: 3,
@@ -6,134 +9,163 @@ const SETTINGS = {
   workEndHour: 18
 };
 
-function getAuthToken() {
+// ==========================
+// Auth
+// ==========================
+async function getAuthToken() {
   return new Promise((resolve, reject) => {
     chrome.identity.getAuthToken({ interactive: true }, token => {
-      if (chrome.runtime.lastError || !token) reject(chrome.runtime.lastError);
-      else resolve(token);
+      if (chrome.runtime.lastError || !token) {
+        console.error("[Auth Error]", chrome.runtime.lastError?.message);
+        reject(new Error("Échec d’authentification Google"));
+      } else {
+        console.log("[Auth Token OK]");
+        resolve(token);
+      }
     });
   });
 }
 
-async function queryFreeBusy(token, timeMinISO, timeMaxISO) {
-  const url = "https://www.googleapis.com/calendar/v3/freeBusy";
-  const body = {
-    timeMin: timeMinISO,
-    timeMax: timeMaxISO,
-    items: [{ id: "primary" }]
-  };
+// ✅ On récupère l’ID du bon calendrier
+async function getPrimaryCalendarId(token) {
+  const resp = await fetch(
+    "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
 
-  const r = await fetch(url, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
+  const data = await resp.json();
+  console.log("[Calendars]", data);
 
-  const data = await r.json();
-  return data.calendars.primary?.busy || [];
+  if (!data.items?.length) {
+    throw new Error("Aucun calendrier détecté dans ce compte");
+  }
+
+  const primary = data.items.find(c => c.primary) || data.items[0];
+
+  console.log("[Primary Calendar ID]", primary.id);
+  return primary.id;
 }
 
-// ✅ NOUVEAU : ignore les créneaux déjà passés dans la journée
+// ==========================
+// API Google Calendar FreeBusy
+// ==========================
+async function queryFreeBusy(token, calId, fromISO, toISO) {
+  const resp = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      timeMin: fromISO,
+      timeMax: toISO,
+      items: [{ id: calId }]
+    })
+  });
+
+  const data = await resp.json();
+  console.log("[FreeBusy]", data);
+
+  if (!data.calendars?.[calId]) {
+    throw new Error("Impossible de lire le calendrier choisi");
+  }
+
+  return data.calendars[calId].busy || [];
+}
+
+// ==========================
+// Génération des créneaux libres
+// ==========================
 function listValidSlots(busyArr, fromDate, toDate) {
   const slots = [];
-  const slotMs = SETTINGS.slotMinutes * 60 * 1000;
+  const slotMs = SETTINGS.slotMinutes * 60000;
 
   const now = new Date();
-  now.setMinutes(now.getMinutes() + 10); // ✅ petit buffer de 10min
+  now.setMinutes(now.getMinutes() + 10); // évite les créneaux trop proches
 
-  const sortedBusy = busyArr.map(b => ({
-    start: new Date(b.start),
-    end: new Date(b.end)
-  })).sort((a, b) => a.start - b.start);
+  const sortedBusy = busyArr
+    .map(b => ({ start: new Date(b.start), end: new Date(b.end) }))
+    .sort((a, b) => a.start - b.start);
 
-  for (let d = new Date(fromDate); d <= toDate && slots.length < SETTINGS.proposals; d.setDate(d.getDate() + 1)) {
-
+  for (let d = new Date(fromDate); d <= toDate; d.setDate(d.getDate() + 1)) {
     const startDay = new Date(d);
     startDay.setHours(SETTINGS.workStartHour, 0, 0, 0);
 
     const endDay = new Date(d);
     endDay.setHours(SETTINGS.workEndHour, 0, 0, 0);
 
-    // ✅ Si on est sur le jour actuel, on démarre après maintenant
-    let cursor = new Date(Math.max(startDay.getTime(), now.getTime()));
+    let cursor = new Date(Math.max(startDay, now));
 
     const busyToday = sortedBusy.filter(p => p.end > startDay && p.start < endDay);
+    let merged = [];
 
-    const merged = [];
-    busyToday.forEach(p => {
-      if (!merged.length) merged.push({ ...p });
-      else {
-        const last = merged.at(-1);
-        if (p.start <= last.end) last.end = new Date(Math.max(last.end, p.end));
-        else merged.push({ ...p });
-      }
-    });
+    for (const p of busyToday) {
+      if (!merged.length || p.start > merged.at(-1).end) merged.push({ ...p });
+      else merged.at(-1).end = new Date(Math.max(merged.at(-1).end, p.end));
+    }
 
     for (let i = 0; i <= merged.length && slots.length < SETTINGS.proposals; i++) {
-      const next = merged[i] || { start: endDay, end: endDay };
+      const next = merged[i] || endDay;
 
-      while (
-        cursor.getTime() + slotMs <= next.start.getTime() &&
-        cursor.getTime() + slotMs <= endDay.getTime() &&
-        slots.length < SETTINGS.proposals
-      ) {
+      while (cursor.getTime() + slotMs <= next.start?.getTime?.() &&
+             cursor.getTime() + slotMs <= endDay.getTime()) {
         slots.push(new Date(cursor));
+        if (slots.length >= SETTINGS.proposals) break;
         cursor = new Date(cursor.getTime() + slotMs);
       }
 
-      cursor = new Date(Math.max(cursor.getTime(), next.end.getTime()));
+      cursor = new Date(Math.max(cursor, next.end || next));
     }
   }
-
   return slots;
 }
 
+// Format affichage
 function formatSlot(slot) {
-  const opts = {
+  return slot.toLocaleString("fr-FR", {
     weekday: "long",
     day: "numeric",
     month: "short",
     hour: "2-digit",
     minute: "2-digit"
-  };
-  return slot.toLocaleString("fr-FR", opts);
-}
-
-async function getSlots() {
-  const now = new Date();
-  const fromDate = new Date(now.setHours(0, 0, 0, 0));
-  const toDate = new Date();
-  toDate.setDate(toDate.getDate() + SETTINGS.lookaheadDays);
-
-  const token = await getAuthToken();
-  const busy = await queryFreeBusy(token, fromDate.toISOString(), toDate.toISOString());
-  const freeSlots = listValidSlots(busy, fromDate, toDate);
-
-  return freeSlots.slice(0, SETTINGS.proposals).map(formatSlot);
+  });
 }
 
 // ==========================
-// Listener
+// Procédure principale
+// ==========================
+async function getSlots() {
+  try {
+    const now = new Date();
+    const fromDate = new Date(now.setHours(0, 0, 0, 0));
+    const toDate = new Date();
+    toDate.setDate(toDate.getDate() + SETTINGS.lookaheadDays);
+
+    const token = await getAuthToken();
+    const calId = await getPrimaryCalendarId(token);
+    const busy = await queryFreeBusy(token, calId, fromDate.toISOString(), toDate.toISOString());
+
+    const freeSlots = listValidSlots(busy, fromDate, toDate)
+      .slice(0, SETTINGS.proposals)
+      .map(formatSlot);
+
+    console.log("[Free Slots]", freeSlots);
+
+    return freeSlots;
+  } catch (e) {
+    console.error("[getSlots Error]", e);
+    throw e;
+  }
+}
+
+// ==========================
+// Messages extension
 // ==========================
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === "fetchSlots") {
-    getSlots().then(slots => {
-      sendResponse({ ok: true, slots });
-    }).catch(err => {
-      sendResponse({ ok: false, error: String(err) });
-    });
+    getSlots()
+      .then(slots => sendResponse({ ok: true, slots }))
+      .catch(err => sendResponse({ ok: false, error: err.message }));
     return true;
   }
-});
-
-// ✅ Garde l'action d'auth existante
-chrome.action.onClicked.addListener(async () => {
-  const token = await chrome.identity.getAuthToken({ interactive: true });
-
-  if (chrome.runtime.lastError) {
-    console.error(chrome.runtime.lastError.message);
-    return;
-  }
-
-  chrome.storage.local.set({ token });
 });
