@@ -38,3 +38,15 @@ function setStatus(t) {
 function setStatus(t){
   document.getElementById("status").innerText = t;
 }
+
+document.getElementById("logout").addEventListener("click", () => {
+  chrome.identity.getAuthToken({ interactive: false }, token => {
+    if (!token) return;
+
+    chrome.identity.removeCachedAuthToken({ token }, () => {
+      console.log("Token supprimé, vous pouvez vous reconnecter");
+      alert("Déconnecté ! Vous pouvez maintenant vous reconnecter avec un autre compte.");
+      document.getElementById("status").innerText = "Déconnecté";
+    });
+  });
+});
